@@ -38,13 +38,18 @@ def resolve_image_path(root, row, test_condition="original"):
 # ========================================
 # 2. 이미지 인코딩
 # ========================================
-def encode_image(path):
-    with Image.open(path) as image:
-        image = image.convert("RGB")
-        image = image.resize((448, 448))
+def encode_image(image):
+    # 파일 경로로 전달된 경우 이미지 로드
+    if not isinstance(image, Image.Image):
+        with Image.open(image) as img:
+            image = img.convert("RGB")
 
-        buffer = BytesIO()
-        image.save(buffer, format="PNG")
+    # Derm Foundation 입력 형식에 맞게 전처리
+    image = image.convert("RGB")
+    image = image.resize((448, 448))
+
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
 
     example = tf.train.Example(
         features=tf.train.Features(
@@ -88,12 +93,13 @@ def validate_paths(df, root, test_condition="original"):
 # ========================================
 # 4. Derm Foundation 모델 추론
 # ========================================
-def infer_batch(infer, paths):
+def infer_batch(infer, images):
     serialized = [
-        encode_image(path)
-        for path in paths
+        encode_image(image)
+        for image in images
     ]
 
+    # Derm Foundation 배치 추론
     output = infer(
         inputs=tf.constant(
             serialized,
@@ -103,13 +109,13 @@ def infer_batch(infer, paths):
 
     embeddings = output["embedding"].numpy()
 
-    if embeddings.size != len(paths) * EMBEDDING_DIM:
+    if embeddings.size != len(images) * EMBEDDING_DIM:
         raise ValueError(
             f"Unexpected embedding shape: {embeddings.shape}"
         )
 
     return embeddings.reshape(
-        len(paths), EMBEDDING_DIM
+        len(images), EMBEDDING_DIM
     ).astype(np.float32)
 
 
@@ -146,9 +152,20 @@ def save_progress(
 
     print(f"Progress saved: {completed}/{len(case_ids)}")
 
+# ========================================
+# 6. 모델 로딩
+# ========================================
+def load_derm_foundation():
+    model_path = snapshot_download(
+        repo_id="google/derm-foundation"
+    )
+
+    model = tf.saved_model.load(model_path)
+
+    return model.signatures["serving_default"]
 
 # ========================================
-# 6. 메인
+# 7. 메인
 # ========================================
 def main():
     parser = argparse.ArgumentParser()
@@ -169,9 +186,7 @@ def main():
             "batch-size and save-every must be positive"
         )
 
-    # ========================================
-    # 6-1. CSV 불러오기
-    # ========================================
+    # 7-1. CSV 불러오기
     df = pd.read_csv(
         args.data_csv,
         dtype={"case_id": str, "image_id": str}
@@ -199,14 +214,10 @@ def main():
     image_ids = df["image_id"].to_numpy(dtype=str)
     splits = df["split"].astype(str).to_numpy()
 
-    # ========================================
-    # 6-2. 이미지 경로 검증
-    # ========================================
+    # 7-2. 이미지 경로 검증
     paths = validate_paths(df, args.image_root, args.test_condition)
 
-    # ========================================
-    # 6-3. 저장 경로 설정
-    # ========================================
+    # 7-3. 저장 경로 설정
     args.out.parent.mkdir(parents=True, exist_ok=True)
 
     progress_path = args.out.with_suffix(".progress.npy")
@@ -214,9 +225,7 @@ def main():
 
     print("Output directory:", args.out.parent)
 
-    # ========================================
-    # 6-4. 기존 작업 재개
-    # ========================================
+    # 7-4. 기존 작업 재개
     if progress_path.exists() and meta_path.exists():
 
         with np.load(meta_path, allow_pickle=True) as meta:
@@ -270,22 +279,12 @@ def main():
             splits
         )
 
-    # ========================================
-    # 6-5. Derm Foundation 모델 로딩
-    # ========================================
+    # 7-5. Derm Foundation 모델 로딩
     if start < len(df):
         print("Downloading/loading Derm Foundation...")
+        infer = load_derm_foundation()
 
-        model_path = snapshot_download(
-            repo_id="google/derm-foundation"
-        )
-
-        model = tf.saved_model.load(model_path)
-        infer = model.signatures["serving_default"]
-
-        # ========================================
-        # 6-6. 배치 추론
-        # ========================================
+        # 7-6. 배치 추론
         batch_size = args.batch_size
         last_saved = start
 
@@ -338,9 +337,7 @@ def main():
     else:
         print("All embeddings already extracted.")
 
-    # ========================================
-    # 6-7. 최종 NPZ 저장
-    # ========================================
+    # 7-7. 최종 NPZ 저장
     print("Saving final embeddings...")
 
     embeddings.flush()
