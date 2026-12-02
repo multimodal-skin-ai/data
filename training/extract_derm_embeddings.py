@@ -100,12 +100,13 @@ def infer_batch(infer, images):
     ]
 
     # Derm Foundation 배치 추론
-    output = infer(
-        inputs=tf.constant(
-            serialized,
-            dtype=tf.string
+    with tf.device("/CPU:0"):
+        output = infer(
+            inputs=tf.constant(
+                serialized,
+                dtype=tf.string
+            )
         )
-    )
 
     embeddings = output["embedding"].numpy()
 
@@ -160,9 +161,11 @@ def load_derm_foundation():
         repo_id="google/derm-foundation"
     )
 
-    model = tf.saved_model.load(model_path)
+    with tf.device("/CPU:0"):
+        model = tf.saved_model.load(model_path)
+        infer = model.signatures["serving_default"]
 
-    return model.signatures["serving_default"]
+    return infer
 
 # ========================================
 # 7. 메인

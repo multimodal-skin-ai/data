@@ -7,7 +7,7 @@ from scipy.ndimage import gaussian_filter
 from inference.predict import predict_batch, preprocess_image
 
 PATCH_SIZE = 112
-STRIDE = 112
+STRIDE = 56
 BATCH_SIZE = 2
 
 
@@ -152,8 +152,8 @@ def visualize_occlusion(result, class_names, alpha=0.45, save_path=None, show=Tr
         normalized = heatmaps[c] / max(max_value, 1e-8)
 
         # Heatmap 경계를 부드럽게 처리
-        # normalized = gaussian_filter(normalized, sigma=12)
-        # normalized = np.clip(normalized, 0, 1)
+        normalized = gaussian_filter(normalized, sigma=12)
+        normalized = np.clip(normalized, 0, 1)
 
         # 중요도에 따라 색상 매핑
         colored = plt.get_cmap('jet')(normalized)[..., :3]

@@ -13,6 +13,7 @@ from training.extract_derm_embeddings import (
 
 IMAGE_SIZE = 448
 TOP_K = 3
+PROBABILITY_THRESHOLD = 0.1
 
 DEFAULT_CHECKPOINT = Path("outputs/derm_top10/derm_top10_best.pt")
 
@@ -125,6 +126,10 @@ def predict(
         kind="stable"
     )[:top_k]
 
+    top_classes = top_classes[
+        probabilities[top_classes] > PROBABILITY_THRESHOLD
+    ]
+
     # 질환별 예측 결과 구성
     predictions = [
         {
@@ -143,7 +148,8 @@ def predict(
         "image": image,
         "probabilities": probabilities,
         "top_classes": top_classes.tolist(),
-        "predictions": predictions
+        "predictions": predictions,
+        "is_uncertain": len(predictions) == 0
     }
 
 
@@ -152,6 +158,10 @@ def predict(
 # ========================================
 def print_predictions(result):
     print("\n=== Prediction Results ===")
+
+    if result["is_uncertain"]:
+        print("No prediction exceeds the confidence threshold.")
+        return
 
     for prediction in result["predictions"]:
         print(
@@ -201,7 +211,7 @@ def main():
     print_predictions(result)
 
     # 6-4. Occlusion Sensitivity 실행 (선택)
-    if args.explain:
+    if args.explain and not result["is_uncertain"]:
         from xai.occlusion_sensitivity import (
             occlusion_sensitivity,
             visualize_occlusion
@@ -215,7 +225,7 @@ def main():
             classifier=classifier,
             infer=infer,
             original_probs=result["probabilities"],
-            target_classes=result["top_classes"]
+            target_classes=result["top_classes"][:1]
         )
 
         # Heatmap 저장 디렉터리 생성
