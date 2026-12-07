@@ -1,0 +1,7 @@
+-r requirements.txt
+tensorflow>=2.18,<3
+huggingface_hub>=0.26,<2
+pandas>=2,<4
+tqdm>=4,<5
+matplotlib>=3.8,<4
+scipy>=1.12,<2
