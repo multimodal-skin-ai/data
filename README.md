@@ -77,10 +77,22 @@
 
 <br>
 
-### 2-3. 멀티모달 모델 학습 (추후 업데이트)
+### 2-3. 멀티모달 모델 학습 (C24)
+C24(Bias-Controlled Adaptive Residual Fusion)는 Derm Top-10의 케이스별 이미지 예측과 34개 메타데이터 피처를 결합합니다. 저장된 이미지 예측을 사용해 융합 단계만 학습하므로 Colab CPU 런타임에서 실행할 수 있습니다.
 
-### 2-4. 멀티모달 모델 테스트 (추후 업데이트)
+1. 팀 Google Drive를 Colab에 마운트하고 `C24_Bias_Controlled_Adaptive_Residual_Fusion.ipynb`를 엽니다.
+2. `gated_common256_train.npz`와 `residual_final_train_oof.joblib`이 같은 폴더에 있는지 확인합니다.
+3. 노트북의 학습 셀을 실행합니다. 확정 레이블이 있는 Train 데이터 871건을 사용합니다.
+4. 결과는 `c24_bias_controlled_v2/`에 저장됩니다. 웹 연동과 아래 검증에 사용한 모델은 `c24_trainfit_candidate.joblib`의 `BC_partial_balanced` 설정입니다.
 
+
+### 2-4. 멀티모달 모델 테스트 (C24)
+`gated_common256_validation.npz`에 저장된 Derm 예측과 메타데이터를 학습된 C24 모델에 입력한 뒤, `c25_validation_predictions.npz`의 케이스별 출력과 비교합니다.
+
+| 모델 | Validation Macro F1 (178건) |
+| --- | ---: |
+| Derm Top-10 이미지 단독 | 0.633193 |
+| C24 메타데이터 융합 | 0.631157 |
 
 ---
 

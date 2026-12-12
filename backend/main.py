@@ -71,7 +71,7 @@ def create_app(predictor_factory=Predictor):
     @app.get("/health")
     def health():
         p = app.state.predictor
-        return {"status": "ok", "model": p.kind, "metadataUsed": False,
+        return {"status": "ok", "model": p.kind, "metadataUsed": p.kind == "c24",
                 "numClasses": len(p.class_names)}
 
     @app.post("/predict")
