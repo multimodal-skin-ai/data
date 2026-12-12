@@ -34,13 +34,19 @@ class Predictor:
         self.device = torch.device("cpu")
         self.lock = Lock()
         self.explain = os.getenv("RESKUE_EXPLAIN", "0") == "1"
-        if self.kind == "derm_top10":
+        if self.kind in {"derm_top10", "c24"}:
             from inference.predict import load_classifier
             default = ROOT / "outputs/derm_top10/derm_top10_best.pt"
             self.path = Path(os.getenv("RESKUE_CHECKPOINT", str(default)))
             self.model, self.class_names = load_classifier(self.path, self.device)
             from training.extract_derm_embeddings import load_derm_foundation
             self.infer = load_derm_foundation()
+            if self.kind == "c24":
+                import joblib
+
+                self.c24_artifact = joblib.load(os.environ["RESKUE_C24_CHECKPOINT"])
+                if self.c24_artifact["config"]["name"] != "BC_partial_balanced":
+                    raise ValueError("Expected C24 BC_partial_balanced")
         elif self.kind == "efficientnet":
             from models import ImageClassifier
             from torchvision import transforms
@@ -62,17 +68,26 @@ class Predictor:
                 transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
             ])
         else:
-            raise ValueError("RESKUE_MODEL must be derm_top10 or efficientnet")
+            raise ValueError("RESKUE_MODEL must be derm_top10, efficientnet, or c24")
 
     def predict(self, image, metadata):
         # metadata is validated by the API yet not consumed by these image-only models.
         with self.lock:
             heatmap = None
+            metadata_used = False
             explanation_error = False
-            if self.kind == "derm_top10":
+            if self.kind in {"derm_top10", "c24"}:
                 from inference.predict import predict_batch, preprocess_image
                 image = preprocess_image(image)
                 probs = predict_batch([image], self.model, self.infer)[0]
+                if self.kind == "c24":
+                    from inference.c24 import encode_web_metadata, predict_c24
+
+                    vector = encode_web_metadata(metadata, self.c24_artifact["feature_names"])
+                    metadata_used = bool(vector.any())
+                    probs = predict_c24(
+                        probs[None, :], vector[None, :], [metadata_used], self.c24_artifact
+                    )[0]
             else:
                 with self.torch.inference_mode():
                     logits = self.model(self.transform(image).unsqueeze(0))
@@ -92,7 +107,7 @@ class Predictor:
                 "explanationMethod": "occlusion_sensitivity" if heatmap else None,
                 "explanationStatus": "ready" if heatmap else ("failed" if explanation_error else "not_generated"),
                 "model": self.kind,
-                "metadataUsed": False,
+                "metadataUsed": metadata_used,
                 "numClasses": len(self.class_names),
             }
 
