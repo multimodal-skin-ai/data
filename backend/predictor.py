@@ -74,12 +74,14 @@ class Predictor:
         # metadata is validated by the API yet not consumed by these image-only models.
         with self.lock:
             heatmap = None
+            target = None
             metadata_used = False
             explanation_error = False
             if self.kind in {"derm_top10", "c24"}:
                 from inference.predict import predict_batch, preprocess_image
                 image = preprocess_image(image)
-                probs = predict_batch([image], self.model, self.infer)[0]
+                image_probs = predict_batch([image], self.model, self.infer)[0]
+                probs = image_probs
                 if self.kind == "c24":
                     from inference.c24 import encode_web_metadata, predict_c24
 
@@ -93,9 +95,10 @@ class Predictor:
                     logits = self.model(self.transform(image).unsqueeze(0))
                     probs = self.torch.softmax(logits, dim=1)[0].cpu().numpy()
             predictions, reason = select_predictions(probs, self.class_names)
-            if self.explain and predictions and self.kind == "derm_top10":
+            if self.explain and predictions and self.kind in {"derm_top10", "c24"}:
                 try:
-                    heatmap = self._occlusion(image, probs)
+                    target = int(np.argmax(probs))
+                    heatmap = self._occlusion(image, image_probs, target)
                 except Exception:
                     # Prediction is still available; never pretend XAI succeeded.
                     explanation_error = True
@@ -104,6 +107,8 @@ class Predictor:
                 "isUncertain": reason is not None,
                 "uncertainReason": reason,
                 "heatmapUrl": heatmap,
+                "explanationModel": "derm_top10" if heatmap else None,
+                "explanationTarget": self.class_names[target] if heatmap else None,
                 "explanationMethod": "occlusion_sensitivity" if heatmap else None,
                 "explanationStatus": "ready" if heatmap else ("failed" if explanation_error else "not_generated"),
                 "model": self.kind,
@@ -111,12 +116,11 @@ class Predictor:
                 "numClasses": len(self.class_names),
             }
 
-    def _occlusion(self, image, probs):
+    def _occlusion(self, image, probs, target):
         from xai.occlusion_sensitivity import occlusion_sensitivity
         from scipy.ndimage import gaussian_filter
         from matplotlib import colormaps
         from PIL import Image
-        target = int(np.argmax(probs))
         result = occlusion_sensitivity(
             image, self.model, self.infer, probs, [target]
         )
