@@ -5,3 +5,4 @@ Pillow>=10,<13
 numpy>=1.26,<3
 torch>=2.5,<3
 torchvision>=0.20,<1
+joblib
